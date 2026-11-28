@@ -14,6 +14,9 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "read_splat.hpp"
+#include "gaussian.hpp"
+
 #include <cstdio>
 #include <stdexcept>
 #include <vector>
@@ -65,7 +68,6 @@ static void on_scroll(GLFWwindow *window, double xoffset, double yoffset);
 
 int main(int argc, char *argv[])
 {
-	
 
 	if (!glfwInit())
 	{
@@ -82,7 +84,32 @@ int main(int argc, char *argv[])
 	glfwSetCursorPosCallback(window, on_mouse_motion);
 	glfwSetScrollCallback(window, on_scroll);
 
-	// mesh = new Mesh(path_to_load);
+
+	std::vector<RawGaussian> rawGaussians = readGaussianSplatPLY("scenes/22860.ply");
+
+    printf("Loaded %zu gaussians\n", rawGaussians.size());
+
+    std::vector<Gaussian> gaussians;
+    gaussians.reserve(rawGaussians.size());
+
+    for (const RawGaussian& raw : rawGaussians) {
+        gaussians.push_back(convertGaussian(raw));
+    }
+    
+    GLuint ssbo;
+
+    glGenBuffers(1, &ssbo);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo);
+
+    glBufferData(
+        GL_SHADER_STORAGE_BUFFER,
+        gaussians.size() * sizeof(Gaussian),
+        gaussians.data(),
+        GL_DYNAMIC_DRAW
+    );
+
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, ssbo);
+
 
 	camera.reset();
 
@@ -122,9 +149,9 @@ static void create_window_and_context()
 {
 	glfwWindowHint(GLFW_DEPTH_BITS, 24);
 	glfwWindowHint(GLFW_STENCIL_BITS, 8);
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
-	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_COMPAT_PROFILE);
+	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_COMPAT_PROFILE);
 
 	printf("Creating window with OpenGL 3.2 compatability context...");
 	window = glfwCreateWindow(640, 480, "gaussian-splatting-renderer", nullptr, nullptr);
@@ -145,7 +172,9 @@ static void create_window_and_context()
 		printf(" OK.\n");
 
 		glfwMakeContextCurrent(window);
-		gladLoadGL((GLADloadfunc)glfwGetProcAddress);
+		if (!gladLoadGL(glfwGetProcAddress)) {
+            throw std::runtime_error("Failed to initialize GLAD");
+        }
 
 		printf("Checking for GL_EXT_geometry_shader4...");
 
