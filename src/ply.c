@@ -1440,7 +1440,7 @@ void ascii_get_element(PlyFile *plyfile, char *elem_ptr)
   int store_it;
   char **store_array;
   char *orig_line;
-  char *other_data;
+  char *other_data = NULL;
   int other_flag;
 
   /* the kind of element we're reading currently */
@@ -1572,7 +1572,7 @@ void binary_get_element(PlyFile *plyfile, char *elem_ptr)
   int list_count;
   int store_it;
   char **store_array;
-  char *other_data;
+  char *other_data = NULL;
   int other_flag;
 
   /* the kind of element we're reading currently */
