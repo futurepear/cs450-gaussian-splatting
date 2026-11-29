@@ -22,6 +22,9 @@
 #include <vector>
 #include <cassert>
 
+#include <filesystem>
+#include <iostream>
+
 static GLFWwindow *window;
 static bool use_GL21 = false;
 static bool needs_repaint = false;
@@ -30,9 +33,11 @@ static Camera camera;
 
 static glm::vec2 mouse_pos;
 
-static ShaderProgram *basic_shader = nullptr;
+static ShaderProgram *gaussian_shader = nullptr;
+static GLuint ssbo;
+GLuint vao;
 
-static Vertex *hovered_vertex = nullptr;
+static std::vector<Gaussian> gaussians;
 
 static double last_frame_time;
 static double repaint_timeout;
@@ -85,21 +90,22 @@ int main(int argc, char *argv[])
 	glfwSetScrollCallback(window, on_scroll);
 
 
-	std::vector<RawGaussian> rawGaussians = readGaussianSplatPLY("scenes/22860.ply");
+	std::vector<RawGaussian> rawGaussians = readGaussianSplatPLY("../scenes/22860.ply");
 
     printf("Loaded %zu gaussians\n", rawGaussians.size());
 
-    std::vector<Gaussian> gaussians;
+    
     gaussians.reserve(rawGaussians.size());
 
     for (const RawGaussian& raw : rawGaussians) {
         gaussians.push_back(convertGaussian(raw));
     }
     
-    GLuint ssbo;
-
     glGenBuffers(1, &ssbo);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo);
+
+	//create global vao cuz zmore efficient to do it once
+	glGenVertexArrays(1, &vao);
 
     glBufferData(
         GL_SHADER_STORAGE_BUFFER,
@@ -210,10 +216,10 @@ static void create_window_and_context()
 
 static void load_shaders()
 {
-	basic_shader = new ShaderProgram();
-	basic_shader->compile_and_attach(GL_VERTEX_SHADER, "shaders/basic.vert");
-	basic_shader->compile_and_attach(GL_FRAGMENT_SHADER, "shaders/basic.frag");
-	basic_shader->link();
+	gaussian_shader = new ShaderProgram();
+	gaussian_shader->compile_and_attach(GL_VERTEX_SHADER, "shaders/splat.vert");
+	gaussian_shader->compile_and_attach(GL_FRAGMENT_SHADER, "shaders/splat.frag");
+	gaussian_shader->link();
 }
 
 
@@ -225,31 +231,33 @@ static void display()
 	glViewport(0, 0, camera.width(), camera.height());
 
 	glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT);
 
-	glEnable(GL_DEPTH_TEST);
-	glDepthFunc(GL_LESS);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
 
-	glEnable(GL_CULL_FACE);
-	//glFrontFace(GL_FRONT);
+    glEnable(GL_PROGRAM_POINT_SIZE);
 
-	glPolygonMode(GL_BACK, GL_FILL);
-	
-	glShadeModel(GL_SMOOTH);
-	glDisable(GL_LIGHTING);
-	
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
 
 	const glm::mat4 &projection = camera.projection();
-	glMatrixMode(GL_PROJECTION);
-	glLoadMatrixf(glm::value_ptr(projection));
-
 	const glm::mat4 &view = camera.view();
 	// glm::mat4 modelview = view * mesh->model;
-	glMatrixMode(GL_MODELVIEW);
-	glLoadMatrixf(glm::value_ptr(view));
+
+	gaussian_shader->use();
+
+	//set uniforms
+	glUniformMatrix4fv(glGetUniformLocation(gaussian_shader->id(), "view"), 1, GL_FALSE, glm::value_ptr(view));
+	glUniformMatrix4fv(glGetUniformLocation(gaussian_shader->id(), "projection"), 1, GL_FALSE, glm::value_ptr(projection));
+
+	glUniform2f(glGetUniformLocation(gaussian_shader->id(), "screenSize"), (GLfloat)camera.width(), (GLfloat)camera.height());
 
 
+	glBindVertexArray(vao);
+	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, ssbo);
+	glDrawArrays(GL_POINTS, 0, gaussians.size());
 
 	glfwSwapBuffers(window);
 }
@@ -334,7 +342,6 @@ static void on_mouse_motion(GLFWwindow *window, double xpos, double ypos)
 	const glm::vec2 old_pos = mouse_pos;
 	mouse_pos = new_pos;
 
-	hovered_vertex = nullptr;
 
 	if (drag_plane_info.enabled)
 	{

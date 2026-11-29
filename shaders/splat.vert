@@ -18,8 +18,8 @@ uniform vec2 screenSize;
 out vec2 gaussianCoord;
 flat out vec4 gaussianColor;
 
-
-
 void main() {
-    
+    Gaussian g = gaussians[gl_VertexID];
+
+    gl_Position = projection * view * vec4(g.position.xyz, 1.0); 
 }

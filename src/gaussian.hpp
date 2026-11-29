@@ -5,7 +5,7 @@
 
 #include "read_splat.hpp"
 
-struct Gaussian {
+struct alignas(16) Gaussian {
     glm::vec4 position;
     glm::vec4 scale;
     glm::vec4 rotation;
