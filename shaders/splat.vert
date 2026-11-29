@@ -15,11 +15,86 @@ uniform mat4 view;
 uniform mat4 projection;
 uniform vec2 screenSize;
 
-out vec2 gaussianCoord;
-flat out vec4 gaussianColor;
+out vec2 localPos;
+out vec4 color;
+
+const vec2 corners[4] = vec2[](
+    vec2(-1, -1),
+    vec2( 1, -1),
+    vec2(-1,  1),
+    vec2( 1,  1)
+);
+
+mat3 quatToMat3(vec4 q) {
+    float x = q.x;
+    float y = q.y;
+    float z = q.z;
+    float w = q.w;
+
+    return mat3(
+        1.0 - 2.0*(y*y + z*z),
+        2.0*(x*y + w*z),
+        2.0*(x*z - w*y),
+
+        2.0*(x*y - w*z),
+        1.0 - 2.0*(x*x + z*z),
+        2.0*(y*z + w*x),
+
+        2.0*(x*z + w*y),
+        2.0*(y*z - w*x),
+        1.0 - 2.0*(x*x + y*y)
+    );
+}
 
 void main() {
-    Gaussian g = gaussians[gl_VertexID];
+    Gaussian g = gaussians[gl_InstanceID];
+    vec2 corner = corners[gl_VertexID];
 
-    gl_Position = projection * view * vec4(g.position.xyz, 1.0); 
+    vec4 center4d = projection * view *  vec4(g.position.xyz, 1.0);
+
+    vec3 p = (view * g.position).xyz; //camera space
+    float x = p.x;
+    float y = p.y;
+    float z = -p.z;
+
+    mat3 S = mat3(1.0);
+    S[0][0] = g.scale[0]; 
+    S[1][1] = g.scale[1];
+    S[2][2] = g.scale[2];
+
+    mat3 R = quatToMat3(g.rotation);    
+
+    mat3 cov3d = R * S * transpose(S) * transpose(R);
+
+    float fx = projection[0][0] * screenSize.x / 2.0;
+    float fy = projection[1][1] * screenSize.y / 2.0;
+    vec2 center = vec2(fx * x / z + screenSize.x / 2.0, fy * y / z + screenSize.y / 2.0); 
+    //jacobian thing 
+    mat3x2 J = mat3x2(
+        fx / z, 0.0,
+        0.0,    fy / z,
+        fx*x/(z*z), fy*y/(z*z) 
+    );
+
+    mat3 W = mat3(view);
+  
+    mat2 cov2d = J * W * cov3d * transpose(W) * transpose(J);
+    // cov2D += mat2(0.3); 
+
+    //calculate the eignvalue of it to get size of the quad
+    float a = cov2d[0][0];
+    float b = cov2d[0][1];
+    float c = cov2d[1][1];
+
+    float eigenvalue = (a+c+sqrt((a-c)*(a-c)+4 * b * b)) / 2.0;
+
+    float radius = ceil(3.0*sqrt(eigenvalue));//bounding radius
+    
+    vec2 offset = corner * radius * 2.0 / screenSize;
+
+    gl_Position = center4d;
+    gl_Position.xy += offset * center4d.w;
+
+    localPos = corner;
+    color = g.color; 
 }

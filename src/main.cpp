@@ -90,7 +90,7 @@ int main(int argc, char *argv[])
 	glfwSetScrollCallback(window, on_scroll);
 
 
-	std::vector<RawGaussian> rawGaussians = readGaussianSplatPLY("../scenes/22860.ply");
+	std::vector<RawGaussian> rawGaussians = readGaussianSplatPLY("../scenes/253592.ply");
 
     printf("Loaded %zu gaussians\n", rawGaussians.size());
 
@@ -257,7 +257,7 @@ static void display()
 
 	glBindVertexArray(vao);
 	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, ssbo);
-	glDrawArrays(GL_POINTS, 0, gaussians.size());
+	glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, gaussians.size());
 
 	glfwSwapBuffers(window);
 }
