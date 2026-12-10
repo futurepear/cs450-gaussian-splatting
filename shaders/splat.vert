@@ -17,6 +17,7 @@ uniform vec2 screenSize;
 
 out vec2 localPos;
 out vec4 color;
+flat out mat2 invCov2d;
 
 const vec2 corners[4] = vec2[](
     vec2(-1, -1),
@@ -52,17 +53,22 @@ void main() {
 
     vec4 center4d = projection * view *  vec4(g.position.xyz, 1.0);
 
-    vec3 p = (view * g.position).xyz; //camera space
+    vec3 p = (view * vec4(g.position.xyz, 1.0)).xyz; //camera space
     float x = p.x;
     float y = p.y;
     float z = -p.z;
+
+    if (z <= 0.001) { //trim stuff close to camera
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
 
     mat3 S = mat3(1.0);
     S[0][0] = g.scale[0]; 
     S[1][1] = g.scale[1];
     S[2][2] = g.scale[2];
 
-    mat3 R = quatToMat3(g.rotation);    
+    mat3 R = quatToMat3(normalize(g.rotation));    
 
     mat3 cov3d = R * S * transpose(S) * transpose(R);
 
@@ -79,7 +85,8 @@ void main() {
     mat3 W = mat3(view);
   
     mat2 cov2d = J * W * cov3d * transpose(W) * transpose(J);
-    // cov2D += mat2(0.3); 
+    cov2d += mat2(0.3);
+    invCov2d = inverse(cov2d);
 
     //calculate the eignvalue of it to get size of the quad
     float a = cov2d[0][0];
@@ -95,6 +102,6 @@ void main() {
     gl_Position = center4d;
     gl_Position.xy += offset * center4d.w;
 
-    localPos = corner;
+    localPos = corner * radius;
     color = g.color; 
 }
