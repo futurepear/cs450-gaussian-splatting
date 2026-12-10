@@ -193,13 +193,16 @@ int main(int argc, char *argv[])
 	double last_move_time = glfwGetTime();
 	while (!glfwWindowShouldClose(window))
 	{
-		if (movement_key_held())
+		bool was_moving = movement_key_held();
+		if (was_moving)
 			glfwPollEvents();
 		else
 			glfwWaitEvents();
 
 		double now = glfwGetTime();
-		float dt = static_cast<float>(now - last_move_time);
+		float dt = was_moving ? static_cast<float>(now - last_move_time) : 0.0f;
+		if (dt > 0.1f)
+			dt = 0.1f; // safety clamp, e.g. if the window was being dragged
 		last_move_time = now;
 		update_movement(dt);
 
