@@ -52,6 +52,11 @@ static bool sort_valid = false;
 static double last_frame_time;
 static double repaint_timeout;
 
+// FPS stats (reset each time F is pressed)
+static uint64_t stats_frames = 0;
+static double stats_start_time = 0.0;
+static double stats_render_time = 0.0; // total seconds spent inside display()
+
 struct TrackballDragPlaneInfo
 {
 	bool enabled;
@@ -84,6 +89,8 @@ static void on_key(GLFWwindow *window, int key, int scancode, int action, int mo
 static void on_mouse_button(GLFWwindow *window, int button, int action, int mods);
 static void on_mouse_motion(GLFWwindow *window, double xpos, double ypos);
 static void on_scroll(GLFWwindow *window, double xoffset, double yoffset);
+
+static void print_fps_stats();
 
 static void display_help()
 {
@@ -181,6 +188,7 @@ int main(int argc, char *argv[])
 	else
 		repaint_timeout = 1.0 / 60.0;
 
+	stats_start_time = glfwGetTime();
 	display();
 	double last_move_time = glfwGetTime();
 	while (!glfwWindowShouldClose(window))
@@ -322,6 +330,25 @@ static void display()
 	glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, gaussians.size());
 
 	glfwSwapBuffers(window);
+
+	++stats_frames;
+	stats_render_time += glfwGetTime() - last_frame_time;
+}
+
+static void print_fps_stats()
+{
+	double elapsed = glfwGetTime() - stats_start_time;
+	double avg_fps = elapsed > 0.0 ? stats_frames / elapsed : 0.0;
+	double avg_frame_ms = stats_frames > 0 ? stats_render_time / stats_frames * 1000.0 : 0.0;
+	double render_fps = stats_render_time > 0.0 ? stats_frames / stats_render_time : 0.0;
+
+	printf("[FPS] %llu frames in %.2f s -> avg %.2f FPS | avg frame time %.3f ms (%.2f FPS while rendering)\n",
+	       (unsigned long long)stats_frames, elapsed, avg_fps, avg_frame_ms, render_fps);
+	fflush(stdout);
+
+	stats_frames = 0;
+	stats_render_time = 0.0;
+	stats_start_time = glfwGetTime();
 }
 
 // sorts gaussians back-to-front by view-space depth and re-uploads the SSBO.
@@ -427,6 +454,10 @@ static void on_key(GLFWwindow *window, int key, int scancode, int action, int mo
 	case GLFW_KEY_ESCAPE:
 		if (action == GLFW_PRESS)
 			glfwSetWindowShouldClose(window, 1);
+		break;
+	case GLFW_KEY_F:
+		if (action == GLFW_PRESS)
+			print_fps_stats();
 		break;
 	case GLFW_KEY_R:
 		if (action == GLFW_PRESS)
