@@ -1,0 +1,316 @@
+\documentclass[acmtog]{acmart}
+
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{subcaption}
+\usepackage{booktabs}
+
+% Remove ACM publication information for class report
+\setcopyright{none}
+\settopmatter{printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+
+% SIGGRAPH citation style
+\citestyle{acmauthoryear}
+
+
+\newcommand{\sceneimage}[1]{%
+    \IfFileExists{#1}{%
+        \includegraphics[width=\linewidth]{#1}%
+    }{%
+        \fbox{\parbox[c][3cm][c]{0.90\linewidth}{%
+            \centering Screenshot Placeholder\\
+            \texttt{\detokenize{#1}}%
+        }}%
+    }%
+}
+
+\begin{document}
+
+\title{3D Gaussian Splatting Rendering Using OpenGL}
+
+\author{Adrian Alupoaei}
+\affiliation{
+    \institution{Oregon State University}
+    \city{Corvallis}
+    \state{Oregon}
+    \country{USA}
+}
+
+\author{Aiden Reavill}
+\affiliation{
+    \institution{Oregon State University}
+    \city{Corvallis}
+    \state{Oregon}
+    \country{USA}
+}
+
+\author{Husain Altaqi}
+\affiliation{
+    \institution{Oregon State University}
+    \city{Corvallis}
+    \state{Oregon}
+    \country{USA}
+}
+
+\renewcommand{\shortauthors}{Alupoaei et al.}
+
+\begin{abstract}
+In this project, we implemented a 3D Gaussian Splatting renderer
+using C++ and OpenGL. Our implementation uses the traditional
+graphics pipeline to project, rasterize, and blend Gaussians from
+pretrained scenes. We evaluated our renderer using two scenes of
+different sizes and measured its rendering performance on
+integrated graphics. Our results demonstrate that Gaussian
+Splatting can be implemented using OpenGL while maintaining
+interactive rendering performance.
+\end{abstract}
+
+\keywords{Gaussian Splatting, OpenGL, Real-Time Rendering}
+
+\maketitle
+
+% --------------------------------------------------
+\section{Introduction}
+% --------------------------------------------------
+
+3D Gaussian Splatting (3DGS) is a relatively new rendering
+technique that represents a 3D scene as a collection of Gaussians
+rather than traditional triangle meshes. Each Gaussian contains
+a position, scale, rotation, color, and opacity. By projecting
+these Gaussians onto a 2D image and blending them together,
+complex and realistic scenes can be rendered from different
+viewpoints.
+
+The goal of our project was to implement a 3D Gaussian Splatting
+renderer using C++ and OpenGL. Instead of training our own
+Gaussian models, we focused on rendering existing pretrained
+scenes and implementing the mathematical operations required
+to render them. We also wanted to explore how Gaussian Splatting
+could be implemented using the traditional graphics pipeline.
+
+% --------------------------------------------------
+\section{Related Work}
+% --------------------------------------------------
+
+Our project is based on \textit{3D Gaussian Splatting for
+Real-Time Radiance Field Rendering} by \citet{kerbl2023}.
+The paper introduces a method for reconstructing and rendering
+realistic 3D scenes using anisotropic 3D Gaussians. Unlike
+Neural Radiance Fields (NeRFs)~\citep{mildenhall2020}, which
+use neural networks to implicitly represent a scene, Gaussian
+Splatting explicitly represents the scene using a set of
+primitives.
+
+The original implementation uses a custom CUDA-based rasterizer
+that divides the screen into tiles and sorts Gaussians based
+on their depth. Our implementation takes a simpler approach
+by utilizing OpenGL's existing rasterization and blending
+capabilities.
+
+% --------------------------------------------------
+\section{Algorithm Description}
+% --------------------------------------------------
+
+Our rendering pipeline consists of four main steps: loading
+Gaussian data, projecting Gaussians, rasterizing Gaussians,
+and blending their contributions.
+
+First, we load pretrained Gaussian data from a PLY file. The
+data contains the position, scale, rotation, opacity, and
+spherical harmonic coefficients of each Gaussian. These
+parameters are converted into a usable format and stored
+on the GPU using a Shader Storage Buffer Object (SSBO).
+
+Each Gaussian's scale and rotation are used to construct
+its 3D covariance matrix:
+
+\begin{equation}
+    \Sigma_{3D} = RSS^T R^T
+\end{equation}
+
+where $R$ is the rotation matrix and $S$ is the scaling
+matrix. The covariance matrix describes the shape and
+orientation of the Gaussian in 3D space.
+
+The 3D covariance matrix is then projected into screen space
+using the camera transformation and the Jacobian of the
+perspective projection:
+
+\begin{equation}
+    \Sigma_{2D} = JW\Sigma_{3D}W^T J^T
+\end{equation}
+
+where $W$ is the linear component of the world-to-camera
+transformation and $J$ is the projection Jacobian.
+
+To render each Gaussian, we generate a quad using instanced
+rendering. The quad covers the screen-space region where the
+Gaussian has a significant contribution. Within the fragment
+shader, the opacity of each pixel is calculated using the
+Gaussian function:
+
+\begin{equation}
+    \alpha = o\exp\left(
+        -\frac{1}{2}d^T\Sigma_{2D}^{-1}d
+    \right)
+\end{equation}
+
+where $o$ is the Gaussian's opacity and $d$ is the
+displacement from its projected center.
+
+Finally, the Gaussians are sorted by depth and rendered from
+back to front using alpha blending. This allows overlapping
+Gaussians to contribute to the final image.
+
+% --------------------------------------------------
+\section{Results}
+% --------------------------------------------------
+
+We tested our renderer using two pretrained Gaussian scenes
+of different sizes. All tests were performed on an Intel
+Core Ultra 7 155H (1.40 GHz) with integrated Intel Arc Graphics.
+
+\begin{table}[htbp]
+    \caption{Rendering performance across both test scenes.}
+    \label{tab:performance}
+    \centering
+    \begin{tabular}{lrrrr}
+        \toprule
+        Scene & Gaussians & \shortstack{Frame\\Time (ms)}
+              & \shortstack{Render\\FPS}
+              & \shortstack{Overall\\FPS} \\
+        \midrule
+        Garden & 730,850 & 34.726 & 28.80 & 13.08 \\
+        Head Statue & 32,768 & 14.268 & 70.09 & 9.24 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Figures~\ref{fig:garden1} and~\ref{fig:garden2} show two
+different viewpoints of the Garden scene, while
+Figures~\ref{fig:head1} and~\ref{fig:head2} show two
+different viewpoints of the Head Statue scene.
+
+% Garden screenshots
+\begin{figure}[htbp]
+    \centering
+
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \sceneimage{fig1a.png}
+        \caption{View 1}
+        \label{fig:garden1}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \sceneimage{fig1b.png}
+        \caption{View 2}
+        \label{fig:garden2}
+    \end{subfigure}
+
+    \caption{Rendered views of the Garden scene containing
+    730,850 Gaussians.}
+    \Description{Two screenshots of the Garden scene rendered
+    from different camera positions.}
+    \label{fig:garden}
+\end{figure}
+
+% Head Statue screenshots
+\begin{figure}[htbp]
+    \centering
+
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \sceneimage{fig2a.png}
+        \caption{View 1}
+        \label{fig:head1}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \sceneimage{fig2b.png}
+        \caption{View 2}
+        \label{fig:head2}
+    \end{subfigure}
+
+    \caption{Rendered views of the Head Statue scene containing
+    32,768 Gaussians.}
+    \Description{Two screenshots of the Head Statue scene
+    rendered from different camera positions.}
+    \label{fig:head}
+\end{figure}
+
+The renderer was able to render both scenes and allow the
+user to interactively navigate through them. As expected,
+the smaller Head Statue scene achieved a significantly lower
+rendering time due to having fewer Gaussians. Despite containing
+over 730,000 Gaussians, the Garden scene achieved a rendering
+performance of approximately 29 FPS on integrated graphics.
+
+Although both scenes were rendered successfully, some visual
+artifacts were present. When zooming into the grass in the
+Garden scene, visible holes appear between Gaussians, and
+the scene becomes increasingly blurry.
+
+% --------------------------------------------------
+\section{Future Work}
+% --------------------------------------------------
+
+One of the main areas for improvement is performance. Sorting
+Gaussians on the CPU can become expensive as the number of
+Gaussians increases. Moving sorting onto the GPU and implementing
+tile-based rendering could allow larger scenes to be rendered
+more efficiently.
+
+Another improvement would be to implement higher-order spherical
+harmonics to support view-dependent colors. Our current approach
+only uses the constant color component of each Gaussian.
+
+% --------------------------------------------------
+\section{Division of Labor/Tasks}
+% --------------------------------------------------
+
+\textbf{Adrian Alupoaei:} [Insert contributions.]
+
+\textbf{Aiden Reavill:} [Insert contributions.]
+
+\textbf{Husain Altaqi:} [Insert contributions.]
+
+\noindent
+\textbf{GitHub Repository with Commit History:}
+
+\url{https://github.com/futurepear/cs450-gaussian-splatting}
+
+% --------------------------------------------------
+\section{Challenges Faced}
+% --------------------------------------------------
+
+One of the main challenges was understanding the mathematics
+behind Gaussian Splatting, particularly how to correctly
+project a 3D Gaussian onto a 2D screen. This required
+understanding covariance matrices, camera transformations,
+and the Jacobian of perspective projection.
+
+Another challenge was loading the pretrained Gaussian data.
+Several parameters are stored in different representations,
+such as logarithmic scales, unnormalized rotations, and
+opacity logits, which needed to be converted before rendering.
+
+We also encountered challenges with transferring data between
+the CPU and GPU, particularly ensuring that the memory layout
+of our C++ structures matched the layout expected by the GLSL
+shaders. Additionally, since Gaussians are transparent, the
+order in which they are rendered affects the final image,
+requiring depth sorting to produce correct results.
+
+% --------------------------------------------------
+% References
+% --------------------------------------------------
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}
