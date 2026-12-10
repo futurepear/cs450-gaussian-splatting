@@ -410,7 +410,7 @@ static void repaint()
 
 	// display immediately if been too long
 	double time = glfwGetTime();
-	double dt = time = last_frame_time;
+	double dt = time - last_frame_time;
 	if (dt >= repaint_timeout)
 		display();
 }
