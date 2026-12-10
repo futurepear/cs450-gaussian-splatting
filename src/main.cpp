@@ -22,6 +22,9 @@
 #include <stdexcept>
 #include <vector>
 #include <cassert>
+#include <cstdint>
+#include <cmath>
+#include <algorithm>
 
 #include <filesystem>
 #include <iostream>
@@ -38,7 +41,13 @@ static ShaderProgram *gaussian_shader = nullptr;
 static GLuint ssbo;
 GLuint vao;
 
-static std::vector<Gaussian> gaussians;
+static std::vector<Gaussian> gaussians;        // original (unsorted) order
+static std::vector<Gaussian> sorted_gaussians; // back-to-front order uploaded to the SSBO
+static std::vector<float> sort_depths;
+static std::vector<uint32_t> sort_keys;
+static std::vector<uint32_t> sort_counts;
+static glm::mat4 last_sort_view(0.0f);
+static bool sort_valid = false;
 
 static double last_frame_time;
 static double repaint_timeout;
@@ -64,6 +73,7 @@ static void load_shaders();
 
 static void display();
 static void repaint();
+static void sort_and_upload_gaussians(const glm::mat4 &view);
 static void setup_lighting();
 
 static bool movement_key_held();
@@ -290,6 +300,14 @@ static void display()
 	const glm::mat4 &view = camera.view();
 	// glm::mat4 modelview = view * mesh->model;
 
+	// re-sort back-to-front whenever the camera moved/rotated since the last sort
+	if (!sort_valid || view != last_sort_view)
+	{
+		sort_and_upload_gaussians(view);
+		last_sort_view = view;
+		sort_valid = true;
+	}
+
 	gaussian_shader->use();
 
 	//set uniforms
@@ -304,6 +322,56 @@ static void display()
 	glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, gaussians.size());
 
 	glfwSwapBuffers(window);
+}
+
+// sorts gaussians back-to-front by view-space depth and re-uploads the SSBO.
+static void sort_and_upload_gaussians(const glm::mat4 &view)
+{
+	const size_t n = gaussians.size();
+	if (n == 0)
+		return;
+
+	const glm::vec4 zrow(view[0][2], view[1][2], view[2][2], view[3][2]);
+
+	sort_depths.resize(n);
+	float min_z = INFINITY, max_z = -INFINITY;
+	for (size_t i = 0; i < n; ++i)
+	{
+		const glm::vec4 &p = gaussians[i].position;
+		float z = zrow.x * p.x + zrow.y * p.y + zrow.z * p.z + zrow.w;
+		sort_depths[i] = z;
+		min_z = std::min(min_z, z);
+		max_z = std::max(max_z, z);
+	}
+
+	const uint32_t BUCKETS = 1u << 16;
+	const float range = max_z - min_z;
+	const float scale = range > 0.0f ? (float)(BUCKETS - 1) / range : 0.0f;
+
+	sort_keys.resize(n);
+	sort_counts.assign(BUCKETS, 0);
+	for (size_t i = 0; i < n; ++i)
+	{
+		uint32_t k = (uint32_t)((sort_depths[i] - min_z) * scale);
+		if (k >= BUCKETS) k = BUCKETS - 1;
+		sort_keys[i] = k;
+		++sort_counts[k];
+	}
+
+	uint32_t total = 0;
+	for (uint32_t b = 0; b < BUCKETS; ++b)
+	{
+		uint32_t c = sort_counts[b];
+		sort_counts[b] = total;
+		total += c;
+	}
+
+	sorted_gaussians.resize(n);
+	for (size_t i = 0; i < n; ++i)
+		sorted_gaussians[sort_counts[sort_keys[i]]++] = gaussians[i];
+
+	glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo);
+	glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, n * sizeof(Gaussian), sorted_gaussians.data());
 }
 
 static void repaint()
