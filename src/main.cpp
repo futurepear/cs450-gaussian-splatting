@@ -66,6 +66,9 @@ static void display();
 static void repaint();
 static void setup_lighting();
 
+static bool movement_key_held();
+static void update_movement(float dt);
+
 static void on_resize(GLFWwindow *window, int width, int height);
 static void on_key(GLFWwindow *window, int key, int scancode, int action, int mods);
 static void on_mouse_button(GLFWwindow *window, int button, int action, int mods);
@@ -169,9 +172,19 @@ int main(int argc, char *argv[])
 		repaint_timeout = 1.0 / 60.0;
 
 	display();
+	double last_move_time = glfwGetTime();
 	while (!glfwWindowShouldClose(window))
 	{
-		glfwWaitEvents();
+		if (movement_key_held())
+			glfwPollEvents();
+		else
+			glfwWaitEvents();
+
+		double now = glfwGetTime();
+		float dt = static_cast<float>(now - last_move_time);
+		last_move_time = now;
+		update_movement(dt);
+
 		if (needs_repaint)
 			display();
 	}
@@ -304,6 +317,30 @@ static void repaint()
 		display();
 }
 
+static bool movement_key_held()
+{
+	return glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS ||
+	       glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS ||
+	       glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS ||
+	       glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS;
+}
+
+static void update_movement(float dt)
+{
+	glm::vec3 dir(0.0f);
+	if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) dir += camera.front();
+	if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) dir -= camera.front();
+	if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) dir += camera.right();
+	if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) dir -= camera.right();
+
+	if (glm::dot(dir, dir) < 1e-8f)
+		return;
+
+	const float speed = 1.0f * camera.target_distance();
+	camera.set_target(camera.target() + glm::normalize(dir) * speed * dt);
+	needs_repaint = true;
+}
+
 static void on_resize(GLFWwindow *window, int width, int height)
 {
 	int w, h;
@@ -327,13 +364,6 @@ static void on_key(GLFWwindow *window, int key, int scancode, int action, int mo
 		if (action == GLFW_PRESS)
 		{
 			camera.reset();
-			repaint();
-		}
-		break;
-	case GLFW_KEY_P:
-		if (action == GLFW_PRESS)
-		{
-			camera.set_type(camera.type() == Camera::ORTHOGRAPHIC ? Camera::PERSPECTIVE : Camera::ORTHOGRAPHIC);
 			repaint();
 		}
 		break;
@@ -378,10 +408,7 @@ static void on_mouse_motion(GLFWwindow *window, double xpos, double ypos)
 	{
 		glm::vec2 delta = mouse_pos - drag_plane_info.mouse_down_pos;
 		glm::vec2 local = delta / glm::vec2(-camera.width(), camera.height());
-		if (camera.type() == Camera::ORTHOGRAPHIC)
-			local *= camera.orthographic_scale();
-		else
-			local *= camera.target_distance();
+		local *= camera.target_distance();
 		glm::vec3 world = drag_plane_info.right*local.x + drag_plane_info.up*local.y;
 		camera.set_target(drag_plane_info.target + world);
 		repaint();
@@ -400,14 +427,6 @@ static void on_scroll(GLFWwindow *window, double xoffset, double yoffset)
 {
 	if (!std::isnormal(yoffset))
 		return;
-
-	if (camera.type() == Camera::ORTHOGRAPHIC)
-	{
-		if (yoffset > 0.0)
-			camera.set_orthographic_scale(camera.orthographic_scale() / 1.125f);
-		else
-			camera.set_orthographic_scale(camera.orthographic_scale() * 1.125f);
-	}
 
 	float d = camera.target_distance();
 	if (yoffset > 0.0)

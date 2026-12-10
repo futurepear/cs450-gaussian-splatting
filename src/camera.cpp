@@ -195,7 +195,7 @@ void Camera::reset()
 	_target_distance = 2.0f;
 	_orientation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
 
-	_type = ORTHOGRAPHIC;
+	_type = PERSPECTIVE;
 	_orthographic_scale = 1.0f;
 
 	_dirty_mask = DIRTY_VIEW | DIRTY_PROJECTION;
@@ -208,7 +208,7 @@ Camera::Camera() :
 	_target(0.0f),
 	_target_distance(2.0f),
 	_orientation(1.0f, 0.0f, 0.0f, 0.0f),
-	_type(ORTHOGRAPHIC),
+	_type(PERSPECTIVE),
 	_width(1), _height(1),
 	_orthographic_scale(1.0f),
 	_projection(0.0f),
