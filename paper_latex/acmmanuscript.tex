@@ -38,7 +38,7 @@
     \country{USA}
 }
 
-\author{Aiden Reavill}
+\author{Aidan Reavill}
 \affiliation{
     \institution{Oregon State University}
     \city{Corvallis}
@@ -160,9 +160,47 @@ Gaussian function:
 where $o$ is the Gaussian's opacity and $d$ is the
 displacement from its projected center.
 
-Finally, the Gaussians are sorted by depth and rendered from
-back to front using alpha blending. This allows overlapping
-Gaussians to contribute to the final image.
+Because each Gaussian is semi-transparent, the order in which
+they are drawn affects the final image. Before drawing, we
+comput the view-space depth of every Gaussian center by
+applying the third row of the view matrix to its position. We
+then sort the Gaussians from back to front using a counting
+sort: depths are quantized into $2^{16}$ buckets spanning the
+range between the nearest and farthest Gaussian, bucket counts
+are converted to offsets with a prefix sum, and each Gaussian
+is scattered into its sorted position. This runs in $O(n)$
+time, which matters because the sort is performed on the CPU
+for every new viewpoint. The sorted array is then re-uploaded
+to the SSBO. To avoid unneccesary work, we only re-sort when
+the view matrix differs from the one used for the previous
+sort.
+
+With depth testing disabled, the sorted Gaussians are blended
+using standard ``over'' compositing
+(\texttt{GL\_SRC\_ALPHA}, \texttt{GL\_ONE\_MINUS\_SRC\_ALPHA}):
+
+\begin{equation}
+    C_{out} = \alpha_i c_i + (1 - \alpha_i) C_{in}
+\end{equation}
+
+where $c_i$ and $\alpha_i$ are the color and opacity of the
+current fragment and $C_{in}$ is the color already in the
+framebuffer. Applied from back to front, this produces the same
+result as the front-to-back blending equation used by
+\citet{kerbl2023}. Unlike their tile-based rasterizer, we sort
+globally once per view and do not terminate early once a pixel
+becomes opaque.
+
+The scene is explored with an orbit camera defined by a target
+point, a distance from that target, and an orientation stored
+as a quaternion, from which we build the view matrix. Dragging
+with the left mouse button rotates the camera using a virtual
+trackball, scrolling scales the distance to the target, and
+holding Control while dragging pans the target in the camera's
+image plane. The W, A, S, and D keys move the target along the
+camera's forward and right vectors at a speed proportional to
+the current distance, scaled by the elapsed frame time so that
+movement is independent of frame rate.
 
 % --------------------------------------------------
 \section{Results}
@@ -187,6 +225,13 @@ Core Ultra 7 155H (1.40 GHz) with integrated Intel Arc Graphics.
         \bottomrule
     \end{tabular}
 \end{table}
+
+Render FPS is computed from the time spent inside our drawing
+function, including sorting and buffer uploads. Overall FPS
+divides the number of frames by total elapsed time. Because our
+renderer only draws a new frame when the camera moves or the
+window changes, overall FPS includes idle time and reflects how
+often the user interacted, not how fast the renderer is.
 
 Figures~\ref{fig:garden1} and~\ref{fig:garden2} show two
 different viewpoints of the Garden scene, while
@@ -275,7 +320,9 @@ only uses the constant color component of each Gaussian.
 
 \textbf{Adrian Alupoaei:} [Insert contributions.]
 
-\textbf{Aiden Reavill:} [Insert contributions.]
+\textbf{Aidan Reavill:} Worked on camera controls, depth sorting,
+and final debugging. Wrote the depth sorting, blending, and camera
+portions of this report.
 
 \textbf{Husain Altaqi:} [Insert contributions.]
 
@@ -305,6 +352,20 @@ of our C++ structures matched the layout expected by the GLSL
 shaders. Additionally, since Gaussians are transparent, the
 order in which they are rendered affects the final image,
 requiring depth sorting to produce correct results.
+
+Making camera movement feel smooth also required debugging the
+interaction between input handling and our event loop. To avoid
+wasting power, the program sleeps until an input event arrives
+when the camera is not moving. However, the frame time used for
+keyboard movement was measured from the last loop iteration, so
+the first frame after pressing a movement key used a time step
+spanning the entire idle period, causing the camera to jump
+instead of moving smoothly. We fixed this by only accumulating
+elapsed time when a movement key was already held. We also found
+that a typo in our redraw throttling logic caused every mouse
+event to trigger a full re-sort and redraw rather than being
+limited to the display's refresh rate, which made rotating large
+scenes feel sluggish.
 
 % --------------------------------------------------
 % References
