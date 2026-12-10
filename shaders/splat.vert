@@ -58,7 +58,15 @@ void main() {
     float y = p.y;
     float z = -p.z;
 
-    if (z <= 0.001) { //trim stuff close to camera
+    // half-fov tangents straight from the projection matrix
+    float tanFovX = 1.0 / projection[0][0];
+    float tanFovY = 1.0 / projection[1][1];
+
+    // cull gaussians too close to the camera, or whose center is well outside the frustum
+    // (same 0.2 near / 1.3x frustum margin as the reference 3DGS rasterizer)
+    if (z <= 0.2 ||
+        abs(x / z) > 1.3 * tanFovX ||
+        abs(y / z) > 1.3 * tanFovY) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
@@ -74,12 +82,18 @@ void main() {
 
     float fx = projection[0][0] * screenSize.x / 2.0;
     float fy = projection[1][1] * screenSize.y / 2.0;
-    vec2 center = vec2(fx * x / z + screenSize.x / 2.0, fy * y / z + screenSize.y / 2.0); 
-    //jacobian thing 
+    // clamp x/z, y/z before building the jacobian: the linearization explodes for
+    // gaussians near the edge of the view and turns them into screen-covering blobs
+    float limX = 1.3 * tanFovX;
+    float limY = 1.3 * tanFovY;
+    float tx = clamp(x / z, -limX, limX) * z;
+    float ty = clamp(y / z, -limY, limY) * z;
+
+    //jacobian thing
     mat3x2 J = mat3x2(
         fx / z, 0.0,
         0.0,    fy / z,
-        fx*x/(z*z), fy*y/(z*z) 
+        fx*tx/(z*z), fy*ty/(z*z)
     );
 
     mat3 W = mat3(view);
@@ -96,6 +110,12 @@ void main() {
     float eigenvalue = (a+c+sqrt((a-c)*(a-c)+4 * b * b)) / 2.0;
 
     float radius = ceil(3.0*sqrt(eigenvalue));//bounding radius
+
+    // skip invisible / degenerate splats
+    if (g.color.a < 1.0 / 255.0 || determinant(cov2d) <= 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
     
     vec2 offset = corner * radius * 2.0 / screenSize;
 
