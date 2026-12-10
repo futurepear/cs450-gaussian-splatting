@@ -18,6 +18,7 @@
 #include "gaussian.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 #include <cassert>
@@ -71,8 +72,38 @@ static void on_mouse_button(GLFWwindow *window, int button, int action, int mods
 static void on_mouse_motion(GLFWwindow *window, double xpos, double ypos);
 static void on_scroll(GLFWwindow *window, double xoffset, double yoffset);
 
+static void display_help()
+{
+	printf("Usage: gaussian-splatting [options] <scene.ply>\n"
+	       "Options:\n"
+	       "  -h, --help    Show this help\n");
+}
+
 int main(int argc, char *argv[])
 {
+	const char *path_to_load = nullptr;
+	for (int i = 1; i < argc; ++i)
+	{
+		char *arg = argv[i];
+		if (!strcmp(arg, "--help") || !strcmp(arg, "-h"))
+		{
+			display_help();
+			return 0;
+		}
+		else if (i == argc - 1)
+			path_to_load = arg;
+		else
+		{
+			printf("Unknown switch `%s'\n", arg);
+			return 1;
+		}
+	}
+
+	if (!path_to_load)
+	{
+		display_help();
+		return 1;
+	}
 
 	if (!glfwInit())
 	{
@@ -90,7 +121,7 @@ int main(int argc, char *argv[])
 	glfwSetScrollCallback(window, on_scroll);
 
 
-	std::vector<RawGaussian> rawGaussians = readGaussianSplatPLY("../scenes/253592.ply");
+	std::vector<RawGaussian> rawGaussians = readGaussianSplatPLY(path_to_load);
 
     printf("Loaded %zu gaussians\n", rawGaussians.size());
 
