@@ -22,16 +22,22 @@ Gaussian convertGaussian(const RawGaussian& raw) {
     //stored in log scale raw
     g.scale = glm::vec4(std::exp(raw.scale[0]), std::exp(raw.scale[1]), std::exp(raw.scale[2]), 0.0f);
 
-    g.rotation = glm::normalize(
-        glm::vec4(raw.rotation[1],raw.rotation[2],raw.rotation[3],raw.rotation[0])
-    );
+    // Convert PLY (w, x, y, z) to shader (x, y, z, w). Use double for the squared norm.
+    const glm::dvec4 rotation(raw.rotation[1], raw.rotation[2], raw.rotation[3], raw.rotation[0]);
+    const double lengthSquared = glm::dot(rotation, rotation);
+    g.rotation = (lengthSquared > 0.0 && std::isfinite(lengthSquared))
+        ? glm::vec4(rotation / std::sqrt(lengthSquared))
+        : glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+
+    const float opacityExp = std::exp(-std::abs(raw.opacity));
+    const float opacity = (raw.opacity >= 0.0f ? 1.0f : opacityExp) / (1.0f + opacityExp);
 
     //recovers RGB from ( RGB-0.5 )/ SH_C0
     g.color = glm::vec4(
         glm::clamp(0.5f + SH_C0 * raw.f_dc[0], 0.0f, 1.0f),
         glm::clamp(0.5f + SH_C0 * raw.f_dc[1], 0.0f, 1.0f),
         glm::clamp(0.5f + SH_C0 * raw.f_dc[2], 0.0f, 1.0f),
-        1.0f / (1.0f + std::exp(-raw.opacity))
+        opacity
     );
 
     return g;

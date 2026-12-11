@@ -51,9 +51,17 @@ void main() {
     Gaussian g = gaussians[gl_InstanceID];
     vec2 corner = corners[gl_VertexID];
 
-    vec4 center4d = projection * view *  vec4(g.position.xyz, 1.0);
+    vec4 p = view * vec4(g.position.xyz, 1.0); //camera space
+    vec4 center4d = projection * p;
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    if (any(lessThanEqual(screenSize, vec2(0.0))) ||
+        any(isnan(center4d)) || any(isinf(center4d)) ||
+        center4d.w <= 0.0 || abs(center4d.z) > center4d.w ||
+        any(isnan(g.color)) || any(isinf(g.color))) {
+        return;
+    }
 
-    vec3 p = (view * vec4(g.position.xyz, 1.0)).xyz; //camera space
+    bool perspective = projection[2].w != 0.0;
     float x = p.x;
     float y = p.y;
     float z = -p.z;
@@ -64,10 +72,9 @@ void main() {
 
     // cull gaussians too close to the camera, or whose center is well outside the frustum
     // (same 0.2 near / 1.3x frustum margin as the reference 3DGS rasterizer)
-    if (z <= 0.2 ||
+    if (perspective && (z <= 0.2 ||
         abs(x / z) > 1.3 * tanFovX ||
-        abs(y / z) > 1.3 * tanFovY) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        abs(y / z) > 1.3 * tanFovY)) {
         return;
     }
 
@@ -86,41 +93,52 @@ void main() {
     // gaussians near the edge of the view and turns them into screen-covering blobs
     float limX = 1.3 * tanFovX;
     float limY = 1.3 * tanFovY;
-    float tx = clamp(x / z, -limX, limX) * z;
-    float ty = clamp(y / z, -limY, limY) * z;
+    float invDepth = perspective ? 1.0 / z : 1.0;
+    float tx = perspective ? clamp(x * invDepth, -limX, limX) : 0.0;
+    float ty = perspective ? clamp(y * invDepth, -limY, limY) : 0.0;
 
     //jacobian thing
+    // Orthographic coordinates have no depth derivative or perspective divide.
     mat3x2 J = mat3x2(
-        fx / z, 0.0,
-        0.0,    fy / z,
-        fx*tx/(z*z), fy*ty/(z*z)
+        fx * invDepth, 0.0,
+        0.0,           fy * invDepth,
+        fx * tx * invDepth, fy * ty * invDepth
     );
 
     mat3 W = mat3(view);
   
     mat2 cov2d = J * W * cov3d * transpose(W) * transpose(J);
     cov2d += mat2(0.3);
-    invCov2d = inverse(cov2d);
 
     //calculate the eignvalue of it to get size of the quad
     float a = cov2d[0][0];
     float b = cov2d[0][1];
     float c = cov2d[1][1];
 
-    float eigenvalue = (a+c+sqrt((a-c)*(a-c)+4 * b * b)) / 2.0;
-
-    float radius = ceil(3.0*sqrt(eigenvalue));//bounding radius
-
     // skip invisible / degenerate splats
-    if (g.color.a < 1.0 / 255.0 || determinant(cov2d) <= 0.0) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    float det = determinant(cov2d);
+    if (g.color.a < 1.0 / 255.0 || !(det > 0.0) || isinf(det) ||
+        any(isnan(vec3(a, b, c))) || any(isinf(vec3(a, b, c)))) {
         return;
     }
+    invCov2d = inverse(cov2d);
+
+    // Scale the eigenvalue calculation to keep the squared terms bounded.
+    float varianceScale = max(a, c);
+    float diagonalDifference = (a - c) / varianceScale;
+    float offDiagonal = 2.0 * (b / varianceScale);
+    float eigenvalue = 0.5 * (a / varianceScale + c / varianceScale +
+        length(vec2(diagonalDifference, offDiagonal)));
+
+    float radius = ceil(3.0 * sqrt(varianceScale) * sqrt(eigenvalue));//bounding radius
     
     vec2 offset = corner * radius * 2.0 / screenSize;
 
-    gl_Position = center4d;
-    gl_Position.xy += offset * center4d.w;
+    vec2 clipPosition = center4d.xy + offset * center4d.w;
+    if (any(isnan(clipPosition)) || any(isinf(clipPosition))) {
+        return;
+    }
+    gl_Position = vec4(clipPosition, center4d.zw);
 
     localPos = corner * radius;
     color = g.color; 
